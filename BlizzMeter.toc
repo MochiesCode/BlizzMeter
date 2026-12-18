@@ -1,4 +1,4 @@
-## Interface: 120100
+## Interface: 120107
 ## Title: BlizzMeter
 ## Notes: A standalone copy of the Blizzard Damage Meter that follows the Blizzard meter's Edit Mode position and size, with its own style options.
 ## Author: MochiesCode

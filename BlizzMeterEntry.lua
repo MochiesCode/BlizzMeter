@@ -53,6 +53,7 @@ function BlizzMeterEntryMixin:SetIconShape(iconShape)
 	self.iconShape = iconShape;
 
 	local icon = self:GetIcon();
+	local specIcon = self.Icon.SpecIcon;
 	local mask = self.Icon.Mask;
 	local masked = iconShape ~= BLIZZMETER_ICON_SHAPE_SQUARE;
 	local showRing = iconShape == BLIZZMETER_ICON_SHAPE_RING;
@@ -68,19 +69,44 @@ function BlizzMeterEntryMixin:SetIconShape(iconShape)
 		self.iconMasked = masked;
 		if masked then
 			icon:AddMaskTexture(mask);
+			specIcon:AddMaskTexture(mask);
 		else
 			icon:RemoveMaskTexture(mask);
+			specIcon:RemoveMaskTexture(mask);
 		end
 	end
 
 	self.Icon.Ring:SetShown(showRing);
 end
 
+function BlizzMeterEntryMixin:ShouldShowSpecIcon()
+	-- Override as necessary.
+	return false;
+end
+
+-- BlizzMeter: since 12.1.7, specIconID is always secret, so addon code can no longer check it against 0 (no spec)
+-- the way the Blizzard meter does to pick between the spec icon and the class icon. Instead, units that could have
+-- a spec get their spec icon drawn over their class icon: a spec icon covers the class icon, and with no spec
+-- (file ID 0) nothing is drawn and the class icon shows through. Whether to draw it is decided from the unit's
+-- class, which is never secret, and specIconID itself is only handed to SetTexture, which accepts secrets.
+function BlizzMeterEntryMixin:UpdateSpecIcon(showSpecIcon)
+	local specIcon = self.Icon.SpecIcon;
+	if showSpecIcon then
+		specIcon:SetTexture(self.specIconID);
+		specIcon:Show();
+	else
+		specIcon:SetTexture(nil);
+		specIcon:Hide();
+	end
+end
+
 function BlizzMeterEntryMixin:UpdateIcon()
 	-- BlizzMeter: class atlases and spec icons take the shape chosen in the options; spell icons stay square.
 	local atlasElement = self:GetIconAtlasElement();
-	local isClassIcon = atlasElement ~= nil or (self.specIconID ~= nil and self.specIconID ~= 0);
+	local showSpecIcon = self:ShouldShowSpecIcon();
+	local isClassIcon = atlasElement ~= nil or showSpecIcon;
 	self:SetIconShape(isClassIcon and BlizzMeterPrivate.Options.Get("iconShape") or BLIZZMETER_ICON_SHAPE_SQUARE);
+	self:UpdateSpecIcon(showSpecIcon);
 
 	if atlasElement then
 		if atlasElement ~= self.iconAtlasElement then
@@ -641,25 +667,21 @@ function BlizzMeterSourceEntryMixin:IsCreature()
 	return self.isCreature;
 end
 
-function BlizzMeterSourceEntryMixin:GetIconAtlasElement()
-	-- If spec is set it takes precedence over class.
-	if self.specIconID and self.specIconID ~= 0 then
-		return nil;
-	end
+-- BlizzMeter: players, and creatures shown like players, are the sources with a class. specIconID is secret and
+-- can't be checked, so they get the spec icon drawn over their class icon (see UpdateSpecIcon).
+function BlizzMeterSourceEntryMixin:ShouldShowSpecIcon()
+	return self.classFilename ~= nil and #self.classFilename > 0;
+end
 
+function BlizzMeterSourceEntryMixin:GetIconAtlasElement()
+	-- BlizzMeter: the spec icon is drawn over the class icon instead of replacing it, so the class icon no longer
+	-- depends on specIconID (see UpdateSpecIcon). Blizzard's GetIconTexture, which returned the spec icon, is gone
+	-- for the same reason.
 	if not self.classFilename or #self.classFilename == 0 then
 		return nil;
 	end
 
 	return GetClassAtlas(self.classFilename);
-end
-
-function BlizzMeterEntryMixin:GetIconTexture()
-	if self.specIconID == 0 then
-		return nil;
-	end
-
-	return self.specIconID;
 end
 
 function BlizzMeterEntryMixin:GetFormattedSourceNameText()
@@ -787,12 +809,14 @@ function BlizzMeterSpellEntryMixin:GetSpellID()
 	return self.spellID;
 end
 
-function BlizzMeterSpellEntryMixin:GetIconAtlasElement()
-	-- If spec is set it takes precedence over class.
-	if self.specIconID and self.specIconID ~= 0 then
-		return nil;
-	end
+-- BlizzMeter: rows for a unit with a class get its spec icon drawn over its class icon (see UpdateSpecIcon).
+-- Rows for any other unit show the spell icon, which Blizzard shows when specIconID is 0.
+function BlizzMeterSpellEntryMixin:ShouldShowSpecIcon()
+	return self.unitClassFilename ~= nil and #self.unitClassFilename > 0;
+end
 
+function BlizzMeterSpellEntryMixin:GetIconAtlasElement()
+	-- BlizzMeter: the spec icon is drawn over the class icon instead of replacing it (see UpdateSpecIcon).
 	if not self.unitClassFilename or #self.unitClassFilename == 0 then
 		return nil;
 	end
@@ -801,10 +825,8 @@ function BlizzMeterSpellEntryMixin:GetIconAtlasElement()
 end
 
 function BlizzMeterSpellEntryMixin:GetIconTexture()
-	if self.specIconID and self.specIconID ~= 0 then
-		return self.specIconID;
-	end
-
+	-- BlizzMeter: only reached for units without a class icon, which Blizzard gives the spell icon unless they
+	-- have a spec. specIconID is secret and can't be checked, so the spell icon is used (see UpdateSpecIcon).
 	if not self.spellID then
 		return nil;
 	end
